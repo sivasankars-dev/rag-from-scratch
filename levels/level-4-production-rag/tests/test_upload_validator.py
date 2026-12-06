@@ -1,5 +1,7 @@
 
 from io import BytesIO
+import json
+from threading import BoundedSemaphore
 
 import pytest
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -7,6 +9,7 @@ from fastapi.testclient import TestClient
 from uuid import uuid4
 from starlette import formparsers
 
+from app.config import DEFAULT_UPLOAD_MAX_CONCURRENCY
 from app.routers import documents
 from app.tenant_auth import TenantPrincipal, get_current_tenant_member
 
@@ -337,6 +340,7 @@ async def test_read_error_rewinds_without_hiding_failure(validator):
 @pytest.fixture
 def upload_app():
     app = FastAPI()
+    app.state.upload_admission = BoundedSemaphore(DEFAULT_UPLOAD_MAX_CONCURRENCY)
     app.include_router(documents.router)
 
     principal = TenantPrincipal(
@@ -404,6 +408,46 @@ def test_framework_closes_uploads(upload_app, spooled_files, content, denied, st
         response = client.post(path, files={"file": ("test.pdf", content)})
     assert response.status_code == status
     assert spooled_files and all(file.closed for file in spooled_files)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_upload_admission_rejects_without_reading_body(upload_app):
+    app, path = upload_app
+    gate = app.state.upload_admission
+    acquired = 0
+    reads = 0
+    messages = []
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        pytest.fail("Rejected upload must not read the request body")
+
+    async def send(message):
+        messages.append(message)
+
+    try:
+        for _ in range(DEFAULT_UPLOAD_MAX_CONCURRENCY):
+            assert gate.acquire(blocking=False)
+            acquired += 1
+        await app({
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "POST", "scheme": "http", "path": path,
+            "raw_path": path.encode(), "query_string": b"",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=test")],
+            "client": ("127.0.0.1", 1), "server": ("test", 80),
+        }, receive, send)
+        response = next(m for m in messages if m["type"] == "http.response.start")
+        assert response["status"] == 503
+        assert dict(response["headers"])[b"retry-after"] == b"1"
+        body = b"".join(m.get("body", b"") for m in messages
+                        if m["type"] == "http.response.body")
+        assert json.loads(body)["detail"]["code"] == "upload_capacity_exceeded"
+        assert reads == 0
+    finally:
+        for _ in range(acquired):
+            gate.release()
 
 
 @pytest.mark.anyio

@@ -47,7 +47,28 @@ class BoundedUploadRoute(APIRoute):
         bounded_handler = RequestBodyLimitMiddleware(
             super().handle, max_body_size=MAX_UPLOAD_BODY_SIZE,
         )
-        await bounded_handler(scope, receive, send)
+        if scope["method"] != "POST" or self.endpoint.__name__ != "upload_document":
+            await bounded_handler(scope, receive, send)
+            return
+
+        # Runs before FastAPI's multipart parser/dependencies and before any
+        # receive call. Nonblocking acquisition never queues an upload waiter.
+        gate = scope["app"].state.upload_admission
+        if not gate.acquire(blocking=False):
+            response = JSONResponse(
+                {"detail": {"code": "upload_capacity_exceeded"}},
+                status_code=503,
+                headers={"Retry-After": "1"},
+            )
+            await response(scope, receive, send)
+            return
+        try:
+            # Hold through route execution, response sending and dependencies.
+            await bounded_handler(scope, receive, send)
+        finally:
+            # Synchronous release also runs on cancellation; no await can
+            # interrupt it. The keyed non-abandoning worker remains unchanged.
+            gate.release()
 
 
 async def keyed_upload_document(

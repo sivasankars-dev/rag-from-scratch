@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import os
-from threading import Event
+from threading import BoundedSemaphore, Event
 from uuid import uuid4
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -14,6 +14,7 @@ import jwt
 import pytest
 from sqlalchemy import select, text
 
+from app.config import DEFAULT_UPLOAD_MAX_CONCURRENCY
 from app.models import Membership, UploadOperation, UploadAttempt, User
 from app.routers import documents
 from app.dependencies import get_db_session
@@ -34,6 +35,7 @@ def signing_key():
 def api(sessions, claim_request, signing_key):
     args, other, other_tenant = claim_request
     app = FastAPI()
+    app.state.upload_admission = BoundedSemaphore(DEFAULT_UPLOAD_MAX_CONCURRENCY)
     app.include_router(documents.router)
     @app.get("/ping")
     async def ping(): return {"ok": True}

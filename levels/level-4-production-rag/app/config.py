@@ -9,15 +9,31 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(dotenv_path=ENV_FILE)
 
+DEFAULT_UPLOAD_MAX_CONCURRENCY = 4
+
+
+def load_upload_max_concurrency() -> int:
+    raw = os.getenv("UPLOAD_MAX_CONCURRENCY", str(DEFAULT_UPLOAD_MAX_CONCURRENCY)).strip()
+    try:
+        limit = int(raw)
+    except ValueError as exc:
+        raise ValueError("UPLOAD_MAX_CONCURRENCY must be a positive integer") from exc
+    if limit < 1:
+        raise ValueError("UPLOAD_MAX_CONCURRENCY must be a positive integer")
+    return limit
+
+
 @dataclass(frozen=True)
 class Settings:
     embedding_model: str
     jwt_public_key: bytes
     jwt_issuer: str
     jwt_audience: str
+    upload_max_concurrency: int = DEFAULT_UPLOAD_MAX_CONCURRENCY
 
 
 def load_settings() -> Settings:
+    upload_max_concurrency = load_upload_max_concurrency()
     model = os.getenv(
         "EMBEDDING_MODEL",
         "all-MiniLM-L6-v2",
@@ -58,6 +74,7 @@ def load_settings() -> Settings:
         jwt_public_key=public_key,
         jwt_issuer=issuer,
         jwt_audience=audience,
+        upload_max_concurrency=upload_max_concurrency,
     )
 
     return Settings(embedding_model=model)

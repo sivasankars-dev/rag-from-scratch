@@ -1,6 +1,7 @@
 import logging
 import time
 from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 
 from fastapi import FastAPI, Request, HTTPException, Depends
 from sqlalchemy import text
@@ -32,6 +33,8 @@ def create_app(
 
         settings = load_settings()
         app.state.settings = settings
+        # One shared gate for all tenants and both upload paths in this worker.
+        app.state.upload_admission = BoundedSemaphore(settings.upload_max_concurrency)
         app.state.jwt_public_key = settings.jwt_public_key
         app.state.jwt_issuer = settings.jwt_issuer
         app.state.jwt_audience = settings.jwt_audience

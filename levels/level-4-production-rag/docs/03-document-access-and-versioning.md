@@ -1,5 +1,7 @@
 # Document access and versioning
 
+> Historical document-access/versioning checkpoint. Later authorization changes are recorded in guide 04; current durable upload behavior and resource limits are in [guide 07](07-idempotent-upload-and-recovery.md).
+
 In this checkpoint, PostgreSQL tracks who owns a document, which workspace it belongs to, and which version is published. We'll follow Siva's `handbook.pdf` in the Acme workspace.
 
 ## Who can read the handbook?

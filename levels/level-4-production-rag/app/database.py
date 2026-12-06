@@ -2,13 +2,18 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from contextlib import contextmanager
 from sqlalchemy import text
-from app.config import load_database_url
+from app.config import load_database_url, load_database_settings
 
 def create_db_engine(database_url: str):
+    settings = load_database_settings()
     return create_engine(
         database_url,
         pool_pre_ping=True,
         hide_parameters=True,
+        pool_size=settings.pool_size,
+        max_overflow=settings.max_overflow,
+        pool_timeout=settings.pool_timeout_seconds,
+        connect_args={"connect_timeout": settings.connect_timeout_seconds},
     )
 
 def create_session_factory(engine):

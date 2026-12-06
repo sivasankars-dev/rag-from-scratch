@@ -1,5 +1,7 @@
 # Production Security, Transactions, and Observability
 
+> Days 03–05 checkpoint: test counts and stage-local limitations below are historical. Day 07 adds acquisition-failure responses, bounded upload resources and best-effort structured upload events; see [guide 07](07-idempotent-upload-and-recovery.md). This is not whole-application log sanitization.
+
 **Level 4 Production RAG — consolidated implementation notes (Days 03–05)**  
 **Checkpoint:** 11 November 2026  
 **Previous checkpoint:** [03 — Document access and versioning](03-document-access-and-versioning.md)
@@ -166,7 +168,7 @@ If `call_next()` raises **before returning the response object**, the middleware
 
 ## 7. Verification commands
 
-Run from the repository root with the local PostgreSQL test database provisioned and migrations applied. Level 4 loads its `.env` configuration; check that `DATABASE_URL` and `TEST_DATABASE_URL` are configured for the intended databases, and that `JWT_PUBLIC_KEY_PATH`, `JWT_ISSUER`, and `JWT_AUDIENCE` are set to valid startup values. The authentication integration tests replace JWT settings with generated test values **after application lifespan startup**, so those startup settings are still required. Do not commit real keys or passwords.
+Run from the repository root with the local PostgreSQL test database provisioned and migrations applied. Level 4 loads its `.env` configuration; check that `DATABASE_URL` and `TEST_DATABASE_URL` are configured for the intended databases, and that `JWT_PUBLIC_KEY_PATH`, `JWT_ISSUER`, and `JWT_AUDIENCE` are set to valid startup values. At this historical checkpoint, authentication tests replaced JWT settings after startup. The current `auth_environment` fixture instead supplies its generated temporary public key, issuer and audience **before application lifespan startup**. Production and other startup tests still require configured JWT settings; relative public-key paths now resolve from the Level 4 directory. Do not commit real keys or passwords.
 
 The database URL loader guards against a matching development/test URL and requires a `_test` suffix, but this does not replace verifying the actual database target before tests that commit data.
 

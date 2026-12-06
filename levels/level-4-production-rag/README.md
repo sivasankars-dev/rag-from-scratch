@@ -1,6 +1,6 @@
 # Level 4 — Production RAG Engineering
 
-**Status: In progress. Day 07 F02 keyed PDF upload, explicit recovery/reconciliation and local PostgreSQL + MinIO verification are implemented. Ingestion and production readiness remain incomplete.**
+**Status: In progress. Day 07 F02 keyed PDF upload and recovery/reconciliation, plus bounded F03 upload hardening and local PostgreSQL + MinIO verification, are implemented. Ingestion and production readiness remain incomplete.**
 
 Levels 1–3 developed the RAG learning foundation. Level 4 builds an independent application with configuration, tests, operational visibility, and progressively stronger reliability. Its runtime does not import earlier learning-level services.
 
@@ -18,7 +18,11 @@ Read these guides in implementation order. Earlier checkpoints retain their orig
 6. [Upload claim and execution contract](docs/06-upload-claim-contract.md)
 7. [Idempotent PDF upload and recovery](docs/07-idempotent-upload-and-recovery.md)
 
-The Day 07 verification checkpoint recorded **18 real PostgreSQL + MinIO E2E tests** and **319 combined relevant tests passed in 14.26 seconds**. Guide 07 includes the exact scoped commands, disposable-resource requirements and evidence limitations. This documentation update did not rerun the tests.
+The historical F02 verification checkpoint recorded **18 real PostgreSQL + MinIO E2E tests** and **319 combined relevant tests passed in 14.26 seconds**. Guide 07 includes the exact scoped commands, disposable-resource requirements and evidence limitations. This documentation update did not rerun the tests.
+
+Latest full Day 07 opt-in verification: **430 passed, 0 failed, 0 skipped, 2 warnings in 21.18s**. Guide 07 sections 17–20 document all defaults, exact flags and evidence boundaries. Both upload paths retain the 10 MiB file / 11 MiB body limits; admission defaults to four requests per process, with 30-second idle and 300-second total body-receive budgets. These are not whole-upload deadlines or cluster-wide quotas. PostgreSQL and MinIO limits and best-effort structured diagnostics are implemented; ingestion, scheduling, garbage collection and production readiness remain future work.
+
+Relative `JWT_PUBLIC_KEY_PATH` values resolve from the Level 4 directory; absolute paths are preserved. Auth integration tests provide a temporary public key before startup and do not depend on the developer’s JWT key.
 
 The sections below retain the **original API-foundation checkpoint**, including its historical review notes, test count and roadmap. They are not the current upload specification or a current list of unimplemented security features. Use the ordered guides for subsequent work.
 

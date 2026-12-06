@@ -1,9 +1,28 @@
 from typing import BinaryIO
+from functools import wraps
 
 from botocore.client import BaseClient
 from botocore.exceptions import ClientError
 
 from services.document_storage import ObjectMissing, ObjectAccessDenied
+from services.upload_logging import log_upload_event
+
+
+def _observe_storage(operation):
+    def decorate(method):
+        @wraps(method)
+        def observed(*args, **kwargs):
+            try:
+                return method(*args, **kwargs)
+            except ObjectMissing:
+                # Missing historical objects are an expected recovery branch.
+                raise
+            except Exception:
+                log_upload_event("minio_operation_failed", outcome="failed",
+                                 reason=operation)
+                raise
+        return observed
+    return decorate
 
 
 class MinIOStorage:
@@ -11,6 +30,7 @@ class MinIOStorage:
         self.client = client
         self.bucket = bucket
 
+    @_observe_storage("put_failed_outcome_unknown")
     def save(self, *, key: str, source: BinaryIO) -> None:
         self.client.upload_fileobj(
             Fileobj=source,
@@ -21,12 +41,14 @@ class MinIOStorage:
             },
         )
 
+    @_observe_storage("delete_failed")
     def delete(self, *, key) -> None:
         self.client.delete_object(
             Bucket=self.bucket,
             Key=key,
         )
 
+    @_observe_storage("get_failed")
     def open(self, *, key) -> BinaryIO:
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)

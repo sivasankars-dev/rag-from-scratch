@@ -42,7 +42,7 @@ class FailingStorage:
         self.deleted_keys.append(key)
 
 @pytest.fixture
-def auth_environment():
+def auth_environment(monkeypatch, tmp_path):
     engine = create_db_engine(load_test_database_url())
 
     connection = engine.connect()
@@ -68,6 +68,13 @@ def auth_environment():
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
+    # Lifespan loads JWT settings before TestClient yields control to the test.
+    public_key_file = tmp_path / "jwt-public.pem"
+    public_key_file.write_bytes(public_key)
+    monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", str(public_key_file))
+    monkeypatch.setenv("JWT_ISSUER", ISSUER)
+    monkeypatch.setenv("JWT_AUDIENCE", AUDIENCE)
+
     @contextmanager
     def test_database_resources():
         yield engine, test_session_factory
@@ -79,10 +86,6 @@ def auth_environment():
 
     try:
         with TestClient(app) as client:
-            app.state.jwt_public_key = public_key
-            app.state.jwt_issuer = ISSUER
-            app.state.jwt_audience = AUDIENCE
-
             yield client, test_session_factory, private_key
 
     finally:

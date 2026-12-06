@@ -33,6 +33,7 @@ def test_rejection_mapping_does_not_parse_messages(reason):
     (UploadCommitUncertain("secret"), HttpOutcome.UNRESOLVED),
     (UploadRollbackUncertain("secret"), HttpOutcome.UNRESOLVED),
     (UploadRetryable("40001"), HttpOutcome.RETRYABLE),
+    (PoolTimeout("pool exhausted"), HttpOutcome.RETRYABLE),
     (FileTooLargeError("secret"), HttpOutcome.TOO_LARGE),
     (UploadValidationError("secret"), HttpOutcome.INVALID_REQUEST),
     (ValueError("config secret"), HttpOutcome.INTERNAL_ERROR),

@@ -1,6 +1,6 @@
 # Upload claim and execution contract — bounded router integration
 
-> This document records contracts in implementation order. Stage-local statements about deferred router, recovery or real MinIO work are superseded by later sections and [07 — Idempotent PDF Upload and Recovery](07-idempotent-upload-and-recovery.md), the current end-to-end guide. Background scheduling and lease renewal remain deferred.
+> This document records contracts in implementation order. Stage-local statements about deferred router, recovery or real MinIO work are superseded by later sections and [07 — Idempotent PDF Upload and Recovery](07-idempotent-upload-and-recovery.md), the current end-to-end guide. Day 07 also adds pool/connect and body-receive limits, MinIO SDK configuration and sanitized upload diagnostics; earlier stage-local statements about these gaps are historical. Background scheduling, lease renewal and whole-transfer deadlines remain deferred.
 
 Use `create_claim_session_factory(engine)` for independent claim sessions. It
 sets READ COMMITTED on a dedicated option engine sharing the existing pool;

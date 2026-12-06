@@ -6,9 +6,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from services.jwt_verifier import verify_access_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
 
 from app.dependencies import get_db_session
 from app.models.user import User
+from services.upload_logging import log_upload_event
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -53,6 +55,19 @@ def get_current_user(
             detail="Invalid access token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Only acquisition, after JWT validation and before any application SQL.
+    # Never classify exceptions from writes/commit as safe-to-retry here.
+    try:
+        session.connection()
+    except (PoolTimeout, OperationalError) as exc:
+        log_upload_event("db_acquisition_failed", outcome="retryable",
+                         reason="pool_exhausted" if isinstance(exc, PoolTimeout) else "connection_unavailable",
+                         http_status=503)
+        raise HTTPException(
+            status_code=503, detail={"code": "retryable"},
+            headers={"Retry-After": "1"},
+        ) from exc
 
     user = session.scalar(
         select(User).where(

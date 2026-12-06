@@ -1,7 +1,7 @@
 """Pure typed application mapping; never serialize claims, receipts or exceptions."""
 from dataclasses import dataclass
 from enum import Enum
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 from services.upload_claim_service import ClaimDecision, ClaimOutcome, UploadReplay, ClaimCommitUncertain, ClaimRollbackUncertain
 from services.upload_recovery_service import RecoveryDecision, RecoveryOutcome
 from services.upload_reconciliation_service import ReconcileDecision, ReconcileOutcome
@@ -103,7 +103,7 @@ def normalize_upload_result(value):
     elif isinstance(value, (ClaimCommitUncertain, ClaimRollbackUncertain, UploadCommitUncertain,
                             UploadRollbackUncertain, UploadWriteUncertain, RecoveryReadFailure)):
         outcome = C.UNRESOLVED
-    elif isinstance(value, (UploadRetryable, DBAPIError)): outcome = C.RETRYABLE
+    elif isinstance(value, (UploadRetryable, DBAPIError, PoolTimeout)): outcome = C.RETRYABLE
     elif isinstance(value, FileTooLargeError): outcome = C.TOO_LARGE
     elif isinstance(value, UploadValidationError): outcome = C.INVALID_REQUEST
     else: outcome = C.INTERNAL_ERROR  # Includes programming/config ValueError; not client blame.

@@ -32,7 +32,8 @@ def test_cleanup_failure_logs_and_preserves_original_error(caplog):
     storage.delete.assert_called_once()
 
     assert "Failed to clean up uploaded document object" in caplog.text
-    assert "MinIO delete failed" in caplog.text
+    assert "MinIO delete failed" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 def test_commit_failure_preserves_uploaded_object():

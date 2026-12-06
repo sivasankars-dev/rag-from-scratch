@@ -2,6 +2,7 @@ import logging
 from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 from typing import BinaryIO
+from services.upload_logging import log_upload_event
 from app.models.document import Document, DocumentVersion
 from services.document_storage import (
     DocumentStorage,
@@ -69,10 +70,12 @@ def persist_document_upload(
         source.seek(0)
 
         upload_attempted = True
-        storage.save(
-            key=storage_key,
-            source=source,
-        )
+        try:
+            storage.save(key=storage_key, source=source)
+        except Exception:
+            log_upload_event("upload_storage_failed", outcome="failed",
+                             reason="f01_write_failed_compensation_pending", http_status=500)
+            raise
 
         version.storage_key = storage_key
         version.status = "READY"
@@ -87,24 +90,22 @@ def persist_document_upload(
         try:
             session.rollback()
         except Exception:
-            logger.exception(
+            logger.warning(
                 "Database rollback failed during document upload"
             )
 
         if commit_started:
-            logger.exception(
+            logger.warning(
                 "Document upload commit outcome uncertain; "
                 "preserving storage object for reconciliation",
-                extra={"storage_key": storage_key},
             )
 
         elif upload_attempted and storage_key is not None:
             try:
                 storage.delete(key=storage_key)
             except Exception:
-                logger.exception(
+                logger.warning(
                     "Failed to clean up uploaded document object",
-                    extra={"storage_key": storage_key},
                 )
 
         raise

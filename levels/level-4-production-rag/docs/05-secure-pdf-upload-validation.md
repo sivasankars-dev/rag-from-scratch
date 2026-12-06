@@ -1,6 +1,6 @@
 # 05 — Secure PDF Upload Validation
 
-> Historical validation-only checkpoint. Storage and keyed upload behavior now extend this endpoint; see [07 — Idempotent PDF Upload and Recovery](07-idempotent-upload-and-recovery.md) for the current response, persistence and recovery behavior. The original evidence below is retained.
+> Historical validation-only checkpoint. Storage and keyed upload behavior now extend this endpoint; see [07 — Idempotent PDF Upload and Recovery](07-idempotent-upload-and-recovery.md) for the current response, persistence and recovery behavior. The original evidence below is retained. Day 07 also adds admission before parsing, body-receive timeouts and connection limits; the no-concurrency/no-duration-limit statements below apply only to this historical validation checkpoint.
 
 ## Scope and status
 

@@ -4,6 +4,8 @@ Learn RAG by building it in independent levels, from fundamentals to production 
 
 **Levels 1–3 learning implementations complete. Level 4 — Production RAG Engineering is in progress.** Completion refers to the implemented learning scope, not production readiness or exhaustive evaluation.
 
+Level 4’s bounded **Day 07 upload-hardening checkpoint** includes per-process admission, body-receive deadlines, PostgreSQL pool/connect limits, MinIO connection/read limits and safe structured upload diagnostics. Latest full local opt-in verification: **430 passed, 0 failed, 0 skipped, 2 warnings in 21.18s**. See [guide 07](levels/level-4-production-rag/docs/07-idempotent-upload-and-recovery.md) for configuration, commands and limitations. Ingestion and production readiness remain incomplete.
+
 ## Learning philosophy
 
 Each level has its own services, scripts, tests, and documentation. Later concepts can evolve without changing or obscuring the earlier learning implementations.
@@ -34,7 +36,7 @@ levels/
 │   └── docs/           Steps 1–17 and historical validation notes
 ├── level-2-practical-rag/   Implemented practical pipeline and API
 ├── level-3-advanced-rag/    Implemented advanced retrieval topics
-└── level-4-production-rag/ In progress; API, document access and version publishing
+└── level-4-production-rag/ In progress; API, document access, idempotent uploads and recovery
 final-project/
 ├── app/
 ├── scripts/

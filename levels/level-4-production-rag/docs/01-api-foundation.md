@@ -1,5 +1,7 @@
 # Production API Foundation — Beginner-Friendly Implementation Guide
 
+> Historical API-foundation checkpoint: setup, limitations and measurements below describe that stage. Current configuration loads the Level 4 `.env`; relative JWT key paths resolve from its directory. Day 07 upload controls and verification are documented in [guide 07](07-idempotent-upload-and-recovery.md). Embedding-route capacity limits are separate from upload admission.
+
 ## 1. Why am I learning this?
 
 Levels 1–3 explored how RAG works and how different retrieval strategies behave. Level 4 starts building an independent application that we can operate, test, and extend.

@@ -1,6 +1,8 @@
 """Keyed upload application boundary: one synchronous worker, no Session input."""
 from functools import partial
 import anyio
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
+from services.upload_logging import log_upload_event
 from app.database import create_claim_session_factory
 from services.upload_claim_service import claim_upload, ClaimOutcome
 from services.upload_idempotency import fingerprint_pdf_upload
@@ -42,7 +44,19 @@ def _execute(*, engine, storage, principal, idempotency_key, title, source, size
             return normalize_upload_result(recovery)
         return normalize_upload_result(decision)
     except Exception as exc:
-        return normalize_upload_result(exc)
+        result = normalize_upload_result(exc)
+        # Classify types only, never exception messages or backend parameters.
+        from services.fenced_upload_service import UploadRetryable, UploadWriteUncertain
+        from services.verified_recovery_service import RecoveryReadFailure
+        if isinstance(exc, (DBAPIError, PoolTimeout, UploadRetryable)):
+            log_upload_event("upload_database_failed", outcome=result.outcome.value,
+                             reason="pool_exhausted" if isinstance(exc, PoolTimeout) else "database_unavailable_or_contention",
+                             http_status=result.status_code)
+        elif isinstance(exc, (UploadWriteUncertain, RecoveryReadFailure)):
+            log_upload_event("upload_storage_failed", outcome=result.outcome.value,
+                             reason="write_uncertain" if isinstance(exc, UploadWriteUncertain) else "recovery_read_failed",
+                             http_status=result.status_code)
+        return result
 
 
 async def execute_keyed_upload(**kwargs):

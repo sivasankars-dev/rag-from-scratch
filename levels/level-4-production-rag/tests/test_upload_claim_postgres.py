@@ -349,8 +349,13 @@ def test_commit_uncertainty_survives_both_cleanup_failures(sessions, claim_reque
         claim_upload(**dict(args, session_factory=factory))
     assert error.value.__cause__ is primary
     assert cleaned == ["rollback", "close"]
-    assert "secondary rollback failure" in caplog.text
-    assert "secondary close failure" in caplog.text
+    assert "secondary rollback failure" not in caplog.text
+    assert "secondary close failure" not in caplog.text
+    assert "original commit failure" not in caplog.text
+    warnings = [r for r in caplog.records if r.name == "services.upload_claim_service"]
+    assert len(warnings) == 2
+    assert all(r.getMessage() == "Claim transaction cleanup failed; preserving primary error"
+               and r.exc_info is None for r in warnings)
     expected = ClaimOutcome.IN_PROGRESS if committed else ClaimOutcome.CLAIMED
     assert claim_upload(**args).outcome == expected
 

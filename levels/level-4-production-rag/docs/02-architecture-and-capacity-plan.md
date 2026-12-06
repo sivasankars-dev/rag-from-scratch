@@ -1,5 +1,7 @@
 # Level 4 — Document Q&A Architecture and Capacity Plan
 
+> Historical architecture/design checkpoint. Planned ingestion, quotas, deadlines and capacity targets below are not implemented guarantees. Current upload admission, connection budgets, body deadlines and measured test evidence are in [guide 07](07-idempotent-upload-and-recovery.md).
+
 Version: 0.3 — 2 November 2026
 Status: Ready for the first schema/authorization milestone; remaining contracts are assigned to their implementation gates. No new infrastructure or capacity evidence is provided.
 

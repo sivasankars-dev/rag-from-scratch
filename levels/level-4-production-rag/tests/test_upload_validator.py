@@ -2,7 +2,9 @@
 from io import BytesIO
 import json
 from threading import BoundedSemaphore
+from types import SimpleNamespace
 
+import anyio
 import pytest
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.testclient import TestClient
@@ -445,6 +447,67 @@ async def test_upload_admission_rejects_without_reading_body(upload_app):
                         if m["type"] == "http.response.body")
         assert json.loads(body)["detail"]["code"] == "upload_capacity_exceeded"
         assert reads == 0
+    finally:
+        for _ in range(acquired):
+            gate.release()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+@pytest.mark.parametrize("idle,total,delay", [
+    pytest.param(0.02, 1.0, 0.2, id="idle"),
+    pytest.param(0.5, 0.15, 0.02, id="total"),
+])
+async def test_upload_body_timeout_releases_admission(upload_app, idle, total, delay):
+    app, path = upload_app
+    # This bare-app fixture does not run production lifespan/load_settings.
+    app.state.settings = SimpleNamespace(
+        upload_body_idle_timeout_seconds=idle,
+        upload_body_total_timeout_seconds=total,
+    )
+    prefix = (b'--test\r\nContent-Disposition: form-data; name="file"; '
+              b'filename="test.pdf"\r\n\r\n%PDF-')
+    delivered = 0
+    messages = []
+
+    async def receive():
+        nonlocal delivered
+        await anyio.sleep(delay)
+        chunk = prefix if delivered == 0 else b"A"
+        delivered += 1
+        return {"type": "http.request", "body": chunk, "more_body": True}
+
+    async def send(message):
+        messages.append(message)
+
+    # Bound the test itself if a regression disables both production deadlines.
+    with anyio.fail_after(2):
+        await app({
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "POST", "scheme": "http", "path": path,
+            "raw_path": path.encode(), "query_string": b"",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=test")],
+            "client": ("127.0.0.1", 1), "server": ("test", 80),
+        }, receive, send)
+    response = next(m for m in messages if m["type"] == "http.response.start")
+    assert response["status"] == 408
+    body = b"".join(m.get("body", b"") for m in messages
+                    if m["type"] == "http.response.body")
+    assert json.loads(body)["detail"]["code"] == "upload_body_timeout"
+    if delay > idle:
+        assert delivered == 0
+    else:
+        # Several chunks arrived; total < idle rules out the idle deadline.
+        assert total < idle
+        assert delivered >= 3
+
+    gate = app.state.upload_admission
+    acquired = 0
+    try:
+        for _ in range(DEFAULT_UPLOAD_MAX_CONCURRENCY):
+            assert gate.acquire(blocking=False), "Upload leaked an admission slot"
+            acquired += 1
+        assert not gate.acquire(blocking=False)
     finally:
         for _ in range(acquired):
             gate.release()

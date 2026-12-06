@@ -10,7 +10,7 @@ import time
 from tempfile import SpooledTemporaryFile
 
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError, TimeoutError as PoolTimeout
 
 from app.models import Document, DocumentVersion, Membership, Tenant, UploadAttempt, UploadOperation, User
 from services.upload_claim_service import UploadReplay
@@ -68,7 +68,14 @@ def _transaction(factory, work, *, t2=False):
         if s.in_transaction():
             raise ValueError("Upload service requires a fresh independent session")
         s.begin()
-        if s.connection().get_isolation_level() != "READ COMMITTED":
+        try:
+            connection = s.connection()
+        except (PoolTimeout, OperationalError) as exc:
+            # No transaction SQL has run. Preserve a prior PUT rather than
+            # letting an acquisition failure enter generic T2 compensation.
+            # The outer handler still gives rollback uncertainty precedence.
+            raise UploadRetryable("connection_unavailable") from exc
+        if connection.get_isolation_level() != "READ COMMITTED":
             raise ValueError("Upload sessions must use READ COMMITTED")
         s.execute(text("select set_config('lock_timeout', '1000ms', true)"))
         s.execute(text("select set_config('statement_timeout', '5000ms', true)"))
@@ -82,11 +89,11 @@ def _transaction(factory, work, *, t2=False):
             s.rollback()
         except BaseException:
             rollback_failed = True
-            logger.exception("Upload rollback failed")
+            logger.warning("Upload rollback failed")
         try:
             s.close()
         except BaseException:
-            logger.exception("Upload session cleanup failed")
+            logger.warning("Upload session cleanup failed")
         if commit_started:
             raise UploadCommitUncertain("Upload transaction commit outcome unknown") from primary
         if rollback_failed:
@@ -101,7 +108,7 @@ def _transaction(factory, work, *, t2=False):
             s.close()
         except Exception:
             # Acknowledged commit remains known, even if resource cleanup fails.
-            logger.exception("Committed upload session cleanup failed")
+            logger.warning("Committed upload session cleanup failed")
     return result
 
 
@@ -244,5 +251,5 @@ def execute_claimed_upload(*, session_factory, storage, tenant_id, user_id, clai
                 if safe:
                     storage.delete(key=claim.storage_key)
             except Exception:
-                logger.exception("Upload cleanup deferred or failed", extra={"operation_id": str(claim.operation_id), "attempt_id": str(claim.attempt_id)})
+                logger.warning("Upload cleanup deferred or failed", extra={"operation_id": str(claim.operation_id), "attempt_id": str(claim.attempt_id)})
             raise

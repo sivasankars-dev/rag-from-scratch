@@ -4,9 +4,11 @@
 
 **Level:** 4 — Production RAG
 
-**Milestone:** Day 07 / F02 — tenant-scoped idempotent PDF upload
+**Milestone:** Day 07 / F02 tenant-scoped idempotent PDF upload and bounded F03 upload hardening
 
-**Status:** Bounded HTTP integration and explicit recovery/reconciliation services implemented; background recovery and production readiness are not established.
+**Status:** Bounded HTTP integration, explicit recovery/reconciliation, admission/body deadlines, connection limits and best-effort upload diagnostics implemented and locally verified. Background recovery and production readiness are not established.
+
+Latest full opt-in verification: **430 passed, 0 failed, 0 skipped, 2 warnings in 21.18s**. Section 20 records current configuration and the reproducible full-suite command; earlier counts below remain historical.
 
 The earlier [validation guide](05-secure-pdf-upload-validation.md) introduced authenticated multipart validation. F01 subsequently added MinIO storage and PostgreSQL document/version persistence. F02 addresses the next problem: a client can lose a response even though an upload succeeded. Repeating that request must not silently create another logical document.
 
@@ -36,11 +38,11 @@ This is upload acceptance, not RAG ingestion. T2 creates version 1 with status `
 | Header present and valid | F02 keyed application | Same tenant/key is coordinated through PostgreSQL |
 | Header present but invalid | Keyed rejection | Never falls back to F01 |
 
-Both paths retain extension, non-empty file, 10 MiB file limit and leading `%PDF-` checks. The route caps the whole multipart body at 11 MiB. Multipart parsing can precede authentication; this is not a concurrent-upload quota or an upload-duration limit.
+Both paths retain extension, non-empty file, 10 MiB file limit and leading `%PDF-` checks. The route caps the whole multipart body at 11 MiB. Multipart parsing can precede authentication. F03 separately acquires per-process admission before parsing and wraps body receive with idle/total deadlines (section 20); the byte limits alone do not provide those controls.
 
 A key must occur exactly once, contain 1–255 printable ASCII characters with codes 33–126, and contain no whitespace. There is no trimming or case normalization. Identity comes from JWT verification and active user/tenant/membership checks, never multipart identity fields.
 
-F01 retains its existing response and error behavior. Its synchronous persistence/storage flow can hold a database transaction during storage. The short-transaction and worker-thread guarantees below describe **F02**, not a retrofit of F01.
+F01 retains its persistence, compensation and success-response behavior. Shared F03 controls can now reject requests with admission 503, body-timeout 408 or safe auth-acquisition 503 responses. Its synchronous persistence/storage flow can hold a database transaction during storage. The short-transaction and worker-thread guarantees below describe **F02**, not a retrofit of F01.
 
 ## 4. Responsibilities and relevant files
 
@@ -356,7 +358,7 @@ The warning concerns Starlette TestClient's deprecated AnyIO BlockingPortal alia
 | Recovery access/read failure | Check storage credentials, endpoint, bucket and service health; do not relabel infrastructure failure as missing source. |
 | Session-close failure after success | Treat commit as known; investigate resource leakage separately. |
 
-Reconciliation diagnostics record stage, exception type and operation/attempt correlation without exception strings or tracebacks. Public errors do not disclose fencing tokens, object keys or backend exceptions. Other service cleanup logging still needs an operational logging review; this is not a claim that every log path is fully sanitized.
+Reconciliation diagnostics record stage, exception type and operation/attempt correlation without exception strings or tracebacks. Public errors do not disclose fencing tokens, object keys or backend exceptions. F03 removes exception chains from upload cleanup warnings and adds allowlisted structured events (section 19); this is not a claim that every application/server log path is fully sanitized.
 
 ## 15. Earlier documentation versus current behavior
 
@@ -379,9 +381,201 @@ Remaining work includes:
 - A recovery scheduler, bounded retries/backoff, lease-renewal policy and operational status tooling. Explicit services exist; unattended progress is not promised.
 - Attempt/key retention and conservative garbage collection. History currently grows and is locked/validated in full; arbitrary pruning breaks recovery checks.
 - Real network partitions, mid-COMMIT connection loss, long storage stalls, multipart interruption, server restart/failover, proxy behavior and broader disconnect phases.
-- Production storage/pool timeouts, admission control, rate/tenant quotas, disk-spool budgets, metrics and alerts. Per-file bounds do not bound aggregate concurrency.
+- Whole-transfer/transaction deadlines, cluster-wide admission, rate/tenant quotas, disk-spool budgets, metrics and alerts. F03 now supplies per-process upload admission and explicit body, pool-checkout and connection/read budgets; it does not bound every source of aggregate resource use.
 - Deep PDF parsing, malware scanning and isolated ingestion. A matching header and digest establish byte identity, not document safety.
 - Object immutability/access policy and protection against out-of-band changes. Reconciliation verifies bytes before T2, but another privileged writer could later alter an object; normal replay checks database result integrity only.
 - Full application startup/deployment tests, backups/cross-store restoration, and load measurements. Local E2E counts do not establish production readiness.
 
-The central lessons are practical: keep identity separate from physical attempts, commit ownership before I/O, recheck authority after I/O, and preserve evidence when the outcome is uncertain. F02 now has an HTTP path and explicit recovery tools to test those boundaries; the next milestone must supply the operational policies around them.
+The central lessons are practical: keep identity separate from physical attempts, commit ownership before I/O, recheck authority after I/O, and preserve evidence when the outcome is uncertain. F02 supplies the HTTP path and explicit recovery tools; F03 adds the bounded operational controls documented below. Scheduling, retention and broader operational policies remain follow-up work.
+
+## 17. F03.3 — explicit MinIO connection/read limits
+
+`services/storage_factory.py` now supplies an explicit botocore `Config` to the
+production S3 client. Environment settings use these defaults:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `MINIO_CONNECT_TIMEOUT_SECONDS` | `3` | Connection timeout in seconds |
+| `MINIO_READ_TIMEOUT_SECONDS` | `30` | Socket read timeout in seconds |
+| `MINIO_TOTAL_MAX_ATTEMPTS` | `1` | Total SDK attempts per request, including the initial attempt |
+
+Timeout values must be finite positive numbers; total attempts must be a positive
+integer. Blank or malformed values fail configuration loading. Retry configuration
+is `{"mode": "standard", "total_max_attempts": ...}`: the default of one disables
+botocore retries; larger values allow retries for eligible failures using standard
+retry behavior. This does not add application-level upload/recovery retries or
+change F01/F02 compensation and uncertainty handling. A timeout does not prove
+that an object was not written; keyed writes continue to preserve uncertain state.
+
+Connect/read timeouts are **not a total deadline for an entire MinIO upload**.
+Managed transfers can make multiple requests, including multipart operations;
+each request has its own attempt budget. Streaming reads that continue making
+progress, transfer scheduling, and retry/backoff overhead can extend total elapsed
+time. These settings do not establish a whole-transfer write deadline, alter SDK
+transfer concurrency, or bound database connection/pool waits.
+
+F03.2's default 300-second body-receive deadline covers client-to-app receipt only;
+it does not cover the subsequent app-to-MinIO upload. Whole-transfer deadlines and
+whole-transaction deadlines remain follow-up work; section 18 adds pool/connect
+budgets. This section records the narrower storage-timeout follow-up.
+
+Implementation inspection used installed boto3 **1.44.3** and botocore **1.44.3**.
+At implementation time tests were not run; subsequent verification is recorded
+in section 20. Historical F02 results above do not verify these settings.
+
+## 18. F03 — bounded PostgreSQL connections
+
+`create_db_engine()` loads a separate `DatabaseSettings` group from the existing
+Level 4 environment configuration, without requiring JWT/model settings in scripts.
+All callers retain the one-argument engine-factory interface.
+
+| Environment setting | Default | Validation / scope |
+| --- | --- | --- |
+| `DB_POOL_SIZE` | `5` | Integer >= 1; retained connections per engine |
+| `DB_MAX_OVERFLOW` | `1` | Integer >= 0; additional connections under contention |
+| `DB_POOL_TIMEOUT_SECONDS` | `2` | Finite positive seconds waiting for a pool slot |
+| `DB_CONNECT_TIMEOUT_SECONDS` | `3` | Integer >= 2; PostgreSQL driver connection timeout |
+
+Zero pool size and negative overflow are rejected to avoid SQLAlchemy's unbounded
+modes. Connection timeout rejects zero (unbounded) and values below PostgreSQL's
+two-second effective minimum. The explicit driver argument takes precedence over
+the URL's connect-timeout option. `pool_pre_ping` and hidden SQL parameters remain.
+
+With one application engine per worker, the maximum connection budget is:
+
+**worker count × (pool size + max overflow)**
+
+Defaults give **6 connections per worker**, or 24 for four workers. Four concurrent
+uploads have two connections of headroom for other routes, not reserved capacity;
+all routes compete for the same pool. F01 can retain a connection during storage.
+F02 closes auth sessions before its worker and uses short transactions around I/O.
+`create_claim_session_factory()` uses `engine.execution_options()` and shares the
+same underlying pool; it does not allocate another six connections.
+
+The README's Uvicorn command specifies no worker count; Compose starts PostgreSQL
+and MinIO, not API workers. Account for actual `--workers`/`WEB_CONCURRENCY`, replicas,
+additional engines, scripts, migrations, recovery workers and administrative
+connections when sizing against PostgreSQL `max_connections`. Leave server reserve.
+
+Before this change, auth acquisition failures surfaced as unhandled 500s, while
+F02 mapped DBAPI errors to retryable responses but pool checkout TimeoutError to
+500. Authentication now explicitly acquires a connection after JWT verification,
+before application SQL, and maps pool/operational acquisition failures to 503
+`{"detail":{"code":"retryable"}}` with `Retry-After: 1`. This shared auth behavior
+also applies to other authenticated routes. Invalid JWT behavior is unchanged.
+
+F02 maps bare SQLAlchemy pool timeouts to retryable 503. The transaction helper
+marks acquisition failures as retryable before executing transaction SQL, preventing
+a failed T2 checkout/connect after PUT from triggering generic compensation. No
+automatic retry is added: reuse the same idempotency key and recovery protocol.
+Commit/rollback uncertainty still takes precedence and remains `unresolved`;
+objects are preserved. F01 persistence failures retain their existing 500 and
+compensation policy; they are not broadly relabeled safe to retry. Startup connection
+failure still aborts startup rather than serving a misleading healthy application.
+
+These limits do not provide an end-to-end request or transaction deadline. Pool
+waiting and new connection establishment are separate phases; multiple configured
+hosts/addresses and DNS can extend connection setup. Pre-ping, established-connection
+network stalls, SQL execution and commit acknowledgment are not bounded by the
+connect timeout. Existing F02 lock/statement limits remain separate. Direct
+`create_engine()` calls in Alembic/disposable test fixtures bypass this factory and
+retain their existing policies.
+
+Inspected factory callers: application resource startup, `scripts/check_database.py`,
+and tests for database membership, document access, document versions and auth
+integration. Configuration/default/invalid-value and engine-forwarding tests were
+added to `test_config.py`; the existing HTTP mapping test includes pool exhaustion.
+Tests were not run at implementation time; see section 20 for subsequent verification.
+
+## 19. Minimal upload observability
+
+Upload diagnostics use the existing Python `uvicorn.error` logger at WARNING,
+with a JSON message and the same fields attached as `upload_event` on the LogRecord.
+Fields are `event`, `request_id`, `outcome`, `reason`, `http_status`, `elapsed_ms`.
+Elapsed time starts on entry to the upload route, not at the client or proxy.
+The middleware's generated request ID is carried through a ContextVar into AnyIO
+workers; context is reset on every route exit. No new logging backend is required.
+
+| Event | Meaning / operator action |
+| --- | --- |
+| `upload_admission_rejected` | 503, capacity exceeded; investigate long uploads and per-process capacity |
+| `upload_body_timeout` | 408, idle or total deadline; inspect slow clients and proxy buffering |
+| `db_acquisition_failed` | 503 before auth SQL; reason distinguishes pool exhaustion from connection unavailability |
+| `upload_database_failed` | F02 boundary failure; inspect database availability/contention and retry with the same key |
+| `minio_operation_failed` | PUT/GET/DELETE failure; inspect storage availability/access; PUT outcome remains unknown |
+| `upload_storage_failed` | F01 failure (500) or F02 unresolved write/recovery read (503); follow existing compensation/reconciliation rules |
+
+Only fixed event/reason labels and normalized outcome/status values are logged.
+No PDF bytes, filenames, JWTs, credentials, idempotency keys, object keys, signed
+URLs, exception messages or tracebacks are included in these events. Existing
+upload claim/finalization/F01 cleanup warnings no longer emit exception chains;
+F01 cleanup warnings no longer include storage keys. No transaction, compensation,
+retry or uncertainty decision is changed by logging.
+
+MinIO adapter events have `http_status: null`: a failed operation can be caught,
+compensated or recovered, so the adapter cannot know the eventual HTTP response.
+Standalone service calls and bare test apps may also have null request ID/elapsed
+time. Adapter events describe failed operations; boundary events describe the
+resulting upload outcome, and the existing middleware logs request completion.
+These are complementary events, not duplicate stack traces. GET stream failures
+after `open()` are observed at the F02 recovery boundary, not by the adapter.
+
+This is not metrics, distributed tracing, an exhaustive database error audit or
+a whole-application logging sanitization pass. Decision-return paths (for example
+BUSY/UNRESOLVED recovery decisions) still rely on request completion logs; not every
+decision has a dedicated failure event. Logging does not prove response delivery
+or commit success. Timings are unavailable for standalone storage calls, and
+pre-existing non-upload exception middleware remains unchanged. Tests were not
+run at implementation time; see section 20 for subsequent verification.
+
+Diagnostic event emission is best-effort: ordinary logging handler exceptions
+are suppressed without logging the logging failure. Original storage exceptions
+and normalized HTTP outcomes remain authoritative. Process-control exceptions
+are not suppressed. This protection applies to `log_upload_event`, not all
+application/server loggers; unavailable logging can lose events silently.
+
+## 20. Current Day 07 configuration and verification
+
+| Environment setting | Default |
+| --- | --- |
+| `UPLOAD_MAX_CONCURRENCY` | `4` |
+| `UPLOAD_BODY_IDLE_TIMEOUT_SECONDS` | `30` |
+| `UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS` | `300` |
+| `DB_POOL_SIZE` | `5` |
+| `DB_MAX_OVERFLOW` | `1` |
+| `DB_POOL_TIMEOUT_SECONDS` | `2` |
+| `DB_CONNECT_TIMEOUT_SECONDS` | `3` |
+| `MINIO_CONNECT_TIMEOUT_SECONDS` | `3` |
+| `MINIO_READ_TIMEOUT_SECONDS` | `30` |
+| `MINIO_TOTAL_MAX_ATTEMPTS` | `1` |
+
+Admission is per application process and covers both upload paths before multipart
+parsing. Full capacity returns 503 with `Retry-After: 1`. Body receive timeouts
+return 408 with `upload_body_timeout`; they end when the final body message arrives
+and do not bound later storage/database work. The total receive budget is checked
+at receive boundaries, not a hard interruption of parser/spooling work. The 10 MiB
+file and 11 MiB body limits remain. The connection budget is worker count ×
+(pool size + max overflow); claim sessions share the application engine pool.
+MinIO's attempt count includes the initial request; one disables SDK retries.
+Connect/read limits do not impose a whole-upload deadline.
+
+Full opt-in verification before the final best-effort logging fix: **423 passed,
+0 skipped, 2 warnings in 21.86s**. This run included local PostgreSQL, MinIO and
+disposable migration verification with all three flags enabled:
+
+```bash
+RUN_DISPOSABLE_UPLOAD_CLAIMS=1 RUN_REAL_MINIO_E2E=1 \
+RUN_DISPOSABLE_UPLOAD_MIGRATION=1 PYTHONPATH=levels/level-4-production-rag \
+.venv/bin/python -m pytest -q -ra --tb=short levels/level-4-production-rag/tests
+```
+
+After the best-effort logging fix and failing-handler regression cases, focused
+logging/F01 checks passed **22 tests, 1 warning in 0.68s**. Repeating the full command
+above passed **430 tests, 0 failed, 0 skipped, 2 warnings in 21.18s**. The seven added
+cases exercise handler-failure variants; the prior 423-test checkpoint is retained
+for provenance, not presented as the latest run.
+
+Warnings were the Starlette/AnyIO BlockingPortal deprecation and the intentionally
+short HMAC key in the JWT algorithm-rejection test. These local results are not
+load, failover or production-readiness guarantees. Historical F02 counts remain
+attributed to their earlier checkpoint.

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+from botocore.config import Config
 
 from services.minio_storage import MinIOStorage
 from services.storage_factory import (
@@ -38,10 +39,17 @@ def test_create_document_storage():
     assert storage.bucket == "test-bucket"
     assert storage.client is mock_client.return_value
 
+    config = mock_client.call_args.kwargs["config"]
+    assert isinstance(config, Config)
+    assert config.connect_timeout == 3.0
+    assert config.read_timeout == 30.0
+    assert config.retries == {"mode": "standard", "total_max_attempts": 1}
+
     mock_client.assert_called_once_with(
         "s3",
         endpoint_url="http://localhost:9000",
         aws_access_key_id="test-access",
         aws_secret_access_key="test-secret",
         region_name="us-east-1",
+        config=config,
     )

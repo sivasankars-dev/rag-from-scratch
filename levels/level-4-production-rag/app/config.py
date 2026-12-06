@@ -1,4 +1,5 @@
 import os
+import math
 from dataclasses import dataclass
 from dotenv import load_dotenv
 from pathlib import Path
@@ -10,6 +11,18 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(dotenv_path=ENV_FILE)
 
 DEFAULT_UPLOAD_MAX_CONCURRENCY = 4
+DEFAULT_UPLOAD_BODY_IDLE_TIMEOUT_SECONDS = 30.0
+DEFAULT_UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS = 300.0
+
+
+def _load_positive_seconds(name: str, default: float) -> float:
+    try:
+        seconds = float(os.getenv(name, str(default)).strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a finite positive number") from exc
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError(f"{name} must be a finite positive number")
+    return seconds
 
 
 def load_upload_max_concurrency() -> int:
@@ -24,16 +37,50 @@ def load_upload_max_concurrency() -> int:
 
 
 @dataclass(frozen=True)
+class DatabaseSettings:
+    pool_size: int
+    max_overflow: int
+    pool_timeout_seconds: float
+    connect_timeout_seconds: int
+
+
+def load_database_settings() -> DatabaseSettings:
+    def integer(name, default, minimum):
+        try:
+            value = int(os.getenv(name, str(default)).strip())
+        except ValueError as exc:
+            raise ValueError(f"{name} must be an integer >= {minimum}") from exc
+        if value < minimum:
+            raise ValueError(f"{name} must be an integer >= {minimum}")
+        return value
+
+    return DatabaseSettings(
+        pool_size=integer("DB_POOL_SIZE", 5, 1),
+        max_overflow=integer("DB_MAX_OVERFLOW", 1, 0),
+        pool_timeout_seconds=_load_positive_seconds("DB_POOL_TIMEOUT_SECONDS", 2),
+        connect_timeout_seconds=integer("DB_CONNECT_TIMEOUT_SECONDS", 3, 2),
+    )
+
+
+@dataclass(frozen=True)
 class Settings:
     embedding_model: str
     jwt_public_key: bytes
     jwt_issuer: str
     jwt_audience: str
     upload_max_concurrency: int = DEFAULT_UPLOAD_MAX_CONCURRENCY
+    upload_body_idle_timeout_seconds: float = DEFAULT_UPLOAD_BODY_IDLE_TIMEOUT_SECONDS
+    upload_body_total_timeout_seconds: float = DEFAULT_UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS
 
 
 def load_settings() -> Settings:
     upload_max_concurrency = load_upload_max_concurrency()
+    upload_body_idle_timeout_seconds = _load_positive_seconds(
+        "UPLOAD_BODY_IDLE_TIMEOUT_SECONDS", DEFAULT_UPLOAD_BODY_IDLE_TIMEOUT_SECONDS,
+    )
+    upload_body_total_timeout_seconds = _load_positive_seconds(
+        "UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS", DEFAULT_UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS,
+    )
     model = os.getenv(
         "EMBEDDING_MODEL",
         "all-MiniLM-L6-v2",
@@ -56,6 +103,8 @@ def load_settings() -> Settings:
         raise ValueError("JWT_AUDIENCE is required")
 
     key_path = Path(public_key_path).expanduser()
+    if not key_path.is_absolute():
+        key_path = ENV_FILE.parent / key_path
     if not key_path.is_file():
         raise ValueError("JWT public key file does not exist")
 
@@ -75,6 +124,8 @@ def load_settings() -> Settings:
         jwt_issuer=issuer,
         jwt_audience=audience,
         upload_max_concurrency=upload_max_concurrency,
+        upload_body_idle_timeout_seconds=upload_body_idle_timeout_seconds,
+        upload_body_total_timeout_seconds=upload_body_total_timeout_seconds,
     )
 
     return Settings(embedding_model=model)

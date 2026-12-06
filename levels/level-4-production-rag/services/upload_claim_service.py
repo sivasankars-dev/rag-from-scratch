@@ -162,7 +162,7 @@ def claim_upload(*, session_factory: Callable[[], Session], tenant_id: UUID,
             except BaseException:
                 if action == session.rollback:
                     rollback_failed = True
-                logger.exception("Claim transaction cleanup failed; preserving primary error")
+                logger.warning("Claim transaction cleanup failed; preserving primary error")
         if rollback_failed and not isinstance(primary, ClaimCommitUncertain):
             raise ClaimRollbackUncertain("T1 rollback outcome unknown") from primary
         if isinstance(primary, DBAPIError) and getattr(primary.orig, "sqlstate", None) in {"55P03", "57014", "40P01", "40001"}:
@@ -173,7 +173,7 @@ def claim_upload(*, session_factory: Callable[[], Session], tenant_id: UUID,
         try:
             session.close()
         except Exception:
-            logger.exception("Committed claim session cleanup failed")
+            logger.warning("Committed claim session cleanup failed")
     if claim_deadline is not None and time.monotonic() >= claim_deadline:
         # T1 is durable but no usable lease is handed to the caller. No takeover.
         return ClaimDecision(ClaimOutcome.RECOVERY_REQUIRED, operation=OperationReference(decision.claim.operation_id))

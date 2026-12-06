@@ -1,4 +1,6 @@
 from uuid import UUID
+import time
+import anyio
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Header, Request
 from fastapi.routing import APIRoute
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
@@ -15,6 +17,10 @@ from services.upload_validator import (
     validate_pdf_upload,
 )
 from app.dependencies import get_db_session, get_document_storage
+from app.config import (
+    DEFAULT_UPLOAD_BODY_IDLE_TIMEOUT_SECONDS,
+    DEFAULT_UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS,
+)
 from services.document_storage import DocumentStorage
 from services.document_upload_service import persist_document_upload
 from app.keyed_upload_auth import get_keyed_upload_principal
@@ -23,6 +29,7 @@ from services.upload_http_contract import HttpOutcome
 from fastapi.responses import JSONResponse
 from dataclasses import asdict
 from fastapi.encoders import jsonable_encoder
+from services.upload_logging import upload_log_context, log_upload_event
 
 
 # Bound multipart spooling too, allowing 1 MiB for encoding/extra fields.
@@ -44,6 +51,10 @@ class BoundedUploadRoute(APIRoute):
         return dispatch
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        with upload_log_context(scope.get("state", {}).get("request_id")):
+            await self._handle_upload(scope, receive, send)
+
+    async def _handle_upload(self, scope: Scope, receive: Receive, send: Send) -> None:
         bounded_handler = RequestBodyLimitMiddleware(
             super().handle, max_body_size=MAX_UPLOAD_BODY_SIZE,
         )
@@ -55,6 +66,8 @@ class BoundedUploadRoute(APIRoute):
         # receive call. Nonblocking acquisition never queues an upload waiter.
         gate = scope["app"].state.upload_admission
         if not gate.acquire(blocking=False):
+            log_upload_event("upload_admission_rejected", outcome="rejected",
+                             reason="capacity_exceeded", http_status=503)
             response = JSONResponse(
                 {"detail": {"code": "upload_capacity_exceeded"}},
                 status_code=503,
@@ -63,8 +76,45 @@ class BoundedUploadRoute(APIRoute):
             await response(scope, receive, send)
             return
         try:
+            # Bare route harnesses have no production Settings; use the same
+            # defaults. Production lifespan loads and validates both settings.
+            settings = getattr(scope["app"].state, "settings", None)
+            idle_timeout = getattr(settings, "upload_body_idle_timeout_seconds",
+                                   DEFAULT_UPLOAD_BODY_IDLE_TIMEOUT_SECONDS)
+            total_timeout = getattr(settings, "upload_body_total_timeout_seconds",
+                                    DEFAULT_UPLOAD_BODY_TOTAL_TIMEOUT_SECONDS)
+            deadline = time.monotonic() + total_timeout
+            body_complete = False
+
+            def timeout(reason):
+                log_upload_event("upload_body_timeout", outcome="rejected",
+                                 reason=reason, http_status=408)
+                return HTTPException(408, detail={"code": "upload_body_timeout"})
+
+            async def receive_with_deadline():
+                nonlocal body_complete
+                if body_complete:
+                    return await receive()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise timeout("total_deadline")
+                receive_deadline = min(deadline, time.monotonic() + idle_timeout)
+                try:
+                    # Scope cancellation to this receive wait, never the keyed
+                    # worker or subsequent database/storage operations.
+                    with anyio.fail_after(min(idle_timeout, remaining)):
+                        message = await receive()
+                except TimeoutError as exc:
+                    raise timeout("total_deadline" if remaining <= idle_timeout else "idle_deadline") from exc
+                # Also reject late delivery if the event loop was stalled.
+                if time.monotonic() >= receive_deadline:
+                    raise timeout("total_deadline" if receive_deadline == deadline else "idle_deadline")
+                if message["type"] == "http.request" and not message.get("more_body", False):
+                    body_complete = True
+                return message
+
             # Hold through route execution, response sending and dependencies.
-            await bounded_handler(scope, receive, send)
+            await bounded_handler(scope, receive_with_deadline, send)
         finally:
             # Synchronous release also runs on cancellation; no await can
             # interrupt it. The keyed non-abandoning worker remains unchanged.

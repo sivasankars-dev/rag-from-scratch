@@ -2,6 +2,7 @@ import logging
 from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 from typing import BinaryIO
+from services.ingestion_job_service import enqueue_ingestion_job
 from services.upload_logging import log_upload_event
 from app.models.document import Document, DocumentVersion
 from services.document_storage import (
@@ -79,6 +80,9 @@ def persist_document_upload(
 
         version.storage_key = storage_key
         version.status = "READY"
+
+        enqueue_ingestion_job(session, tenant_id=tenant_id, document_id=document.id,
+                              version_id=version.id)
 
         # From this point, commit outcome may be uncertain.
         commit_started = True

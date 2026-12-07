@@ -108,3 +108,5 @@ Local startup was observed at 4,461.80 ms. One sequential experiment measured ro
 At the original API-foundation checkpoint, authentication, PII redaction, token-aware input handling, model/index compatibility controls, concurrency limits and complete unhandled-error observability were not implemented. Subsequent authentication and tenant-isolation work is documented in guides 04–07. Do not expose debug routes as a finished public production service.
 
 Millions of documents and high concurrency remain future measured targets. Corpus size, users, concurrent requests and requests per second must be reported separately. The [final project](../../final-project/README.md) remains reserved.
+
+Day 08 starts with the [durable ingestion-job foundation](docs/08-durable-ingestion-jobs.md): atomic upload/job creation, fenced database claims, and bounded PDF extraction with deterministic page-aware manifests. Internal embedding/vector staging, guarded publication and owner-scoped document retrieval are available; answer generation and scheduled workers remain deferred.

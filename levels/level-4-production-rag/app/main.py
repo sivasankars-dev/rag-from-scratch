@@ -15,6 +15,7 @@ from app.dependencies import get_db_session
 from app.routers.embedding import router as embedding_router
 from app.routers.auth import router as auth_router
 from app.routers.documents import router as documents_router
+from app.routers.retrieval import router as retrieval_router
 from services.storage_factory import (
     load_storage_settings,
     create_document_storage,
@@ -97,6 +98,7 @@ def create_app(
     application.include_router(embedding_router)
     application.include_router(auth_router)
     application.include_router(documents_router)
+    application.include_router(retrieval_router)
 
     @application.get("/health")
     async def health():

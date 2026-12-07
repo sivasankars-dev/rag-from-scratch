@@ -1,5 +1,7 @@
 # Level 4 — Document Q&A Architecture and Capacity Plan
 
+> Day 08 follow-up: [durable ingestion-job foundation](08-durable-ingestion-jobs.md) adds atomic upload/job creation, leased database claims, bounded extraction/chunk manifests, verified vector staging, guarded publication and single-document owner-scoped retrieval. Answer generation and broader lifecycle guarantees remain deferred; Day 07 evidence below is historical for that milestone.
+
 > Historical architecture/design checkpoint. Planned ingestion, quotas, deadlines and capacity targets below are not implemented guarantees. Current upload admission, connection budgets, body deadlines and measured test evidence are in [guide 07](07-idempotent-upload-and-recovery.md).
 
 Version: 0.3 — 2 November 2026

@@ -1,5 +1,7 @@
 # 07 — Idempotent PDF Upload and Recovery
 
+> Day 08 follow-up: [durable ingestion-job foundation](08-durable-ingestion-jobs.md) adds atomic upload/job creation, leased database claims, and bounded extraction/chunk manifests. Indexing and publication remain deferred; Day 07 evidence below is historical for that milestone.
+
 ## 1. Scope and evidence
 
 **Level:** 4 — Production RAG

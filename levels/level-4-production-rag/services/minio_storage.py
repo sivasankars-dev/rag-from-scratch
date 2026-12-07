@@ -61,3 +61,16 @@ class MinIOStorage:
             # Missing bucket, generic 404, network/service errors remain errors.
             raise
         return response["Body"]
+
+
+    def create_artifact(self, *, key: str, content: bytes) -> bool:
+        """Single conditional PUT; never emulate atomic creation with HEAD + PUT."""
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=content,
+                                   ContentType="application/json", IfNoneMatch="*")
+        except ClientError as exc:
+            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 412:
+                return False
+            # 409, transport errors and lost acknowledgements remain uncertain.
+            raise
+        return True

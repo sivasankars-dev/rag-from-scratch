@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError, OperationalError, TimeoutError as PoolTimeout
 
 from app.models import Document, DocumentVersion, Membership, Tenant, UploadAttempt, UploadOperation, User
+from services.ingestion_job_service import enqueue_ingestion_job
 from services.upload_claim_service import UploadReplay
 from services.upload_idempotency import fingerprint_pdf_upload
 from services.upload_validator import MAX_FILE_SIZE
@@ -185,8 +186,10 @@ def _finalize(s, tenant_id, user_id, claim, fp, title):
     s.add(DocumentVersion(id=attempt.reserved_version_id, document_id=attempt.reserved_document_id,
                           version_number=1, status="READY", storage_key=attempt.storage_key))
     s.flush()
+    enqueue_ingestion_job(s, tenant_id=tenant_id, document_id=attempt.reserved_document_id,
+                          version_id=attempt.reserved_version_id)
     # Final lease check occurs after result inserts, immediately at the guarded
-    # completion transition. Zero rows causes rollback of BOTH result inserts.
+    # completion transition. Zero rows rolls back result rows AND the ingestion job.
     changed = s.execute(update(UploadOperation).where(*_fence(op, claim)).values(
         status="COMPLETED", document_id=attempt.reserved_document_id,
         version_id=attempt.reserved_version_id).execution_options(synchronize_session=False)).rowcount

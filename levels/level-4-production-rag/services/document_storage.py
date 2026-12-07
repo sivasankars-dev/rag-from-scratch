@@ -36,3 +36,14 @@ class ObjectMissing(FileNotFoundError):
 
 class ObjectAccessDenied(PermissionError):
     """Storage refused access; never interpret this as a missing object."""
+
+
+class ArtifactStorage(Protocol):
+    """Internal immutable artifacts; separate from overwritable PDF uploads."""
+
+    def create_artifact(self, *, key: str, content: bytes) -> bool:
+        """Create only if absent; return False on an existing key. Never overwrite."""
+        ...
+
+    def open(self, *, key: str) -> BinaryIO:
+        ...

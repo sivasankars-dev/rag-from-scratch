@@ -57,7 +57,7 @@ def sessions():
             connection.rollback()
         event.listen(Engine, "connect", guard)
         try:
-            command.upgrade(cfg, "7b9c2d4e6f80")
+            command.upgrade(cfg, "head")
         finally:
             event.remove(Engine, "connect", guard)
         yield create_claim_session_factory(engine)

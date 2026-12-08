@@ -110,3 +110,9 @@ At the original API-foundation checkpoint, authentication, PII redaction, token-
 Millions of documents and high concurrency remain future measured targets. Corpus size, users, concurrent requests and requests per second must be reported separately. The [final project](../../final-project/README.md) remains reserved.
 
 Day 08 starts with the [durable ingestion-job foundation](docs/08-durable-ingestion-jobs.md): atomic upload/job creation, fenced database claims, and bounded PDF extraction with deterministic page-aware manifests. Internal embedding/vector staging, guarded publication and owner-scoped document retrieval are available; answer generation and scheduled workers remain deferred.
+
+Day 09 adds a [separate single-job ingestion worker](docs/09-ingestion-worker-and-retries.md)
+with lease heartbeats, persisted four-attempt retry limits, backoff, terminal failure
+states and cooperative signal shutdown. Apply migration `a51c3e92d047` first and
+run `scripts/run_ingestion_worker.py` separately from the API. Publication alone
+completes work; F01/F02 and source READY semantics remain unchanged.

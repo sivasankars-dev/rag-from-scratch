@@ -44,12 +44,22 @@ def claim_ingestion_job(session_factory, *, processing_profile=DEFAULT_PROCESSIN
         job = session.scalar(select(IngestionJob).where(
             IngestionJob.processing_profile == processing_profile,
             or_(IngestionJob.status == "PENDING", and_(
+                IngestionJob.status == "RETRY_WAIT", IngestionJob.next_attempt_at <= func.clock_timestamp()), and_(
                 IngestionJob.status == "RUNNING",
                 IngestionJob.lease_expires_at <= func.clock_timestamp())),
         ).order_by(IngestionJob.created_at, IngestionJob.id)
           .with_for_update(skip_locked=True).limit(1))
         if job is None:
             return None
+        if job.attempt_count >= job.max_attempts:
+            job.status = "FAILED"
+            job.lease_token = None
+            job.lease_expires_at = None
+            job.next_attempt_at = None
+            job.last_failure_code = "attempts_exhausted"
+            return None
+        job.attempt_count += 1
+        job.next_attempt_at = None
         expires_at = session.scalar(select(func.clock_timestamp())) + timedelta(seconds=lease_seconds)
         job.staging_receipt = None
         job.status = "RUNNING"

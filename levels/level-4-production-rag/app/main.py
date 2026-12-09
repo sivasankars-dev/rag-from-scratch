@@ -6,6 +6,7 @@ from threading import BoundedSemaphore
 from fastapi import FastAPI, Request, HTTPException, Depends
 from sqlalchemy import text
 
+from services.openai_answer_provider import create_answer_provider
 from services.embedding_service import EmbeddingService
 from app.config import load_settings
 from app.middleware import register_middleware
@@ -16,6 +17,7 @@ from app.routers.embedding import router as embedding_router
 from app.routers.auth import router as auth_router
 from app.routers.documents import router as documents_router
 from app.routers.retrieval import router as retrieval_router
+from app.routers.answers import router as answers_router
 from services.storage_factory import (
     load_storage_settings,
     create_document_storage,
@@ -34,6 +36,7 @@ def create_app(
 
         settings = load_settings()
         app.state.settings = settings
+        app.state.answer_provider = create_answer_provider()
         # One shared gate for all tenants and both upload paths in this worker.
         app.state.upload_admission = BoundedSemaphore(settings.upload_max_concurrency)
         app.state.jwt_public_key = settings.jwt_public_key
@@ -82,6 +85,7 @@ def create_app(
                 yield
 
             finally:
+                app.state.answer_provider = None
                 app.state.document_storage = None
                 app.state.embedding_service = None
                 app.state.session_factory = None
@@ -99,6 +103,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(documents_router)
     application.include_router(retrieval_router)
+    application.include_router(answers_router)
 
     @application.get("/health")
     async def health():

@@ -116,3 +116,9 @@ with lease heartbeats, persisted four-attempt retry limits, backoff, terminal fa
 states and cooperative signal shutdown. Apply migration `a51c3e92d047` first and
 run `scripts/run_ingestion_worker.py` separately from the API. Publication alone
 completes work; F01/F02 and source READY semantics remain unchanged.
+
+Day 10 adds [grounded single-document answers](docs/10-grounded-document-answers.md)
+through the existing authorized retrieval path, with bounded evidence, validated
+citation identities and abstention. An optional OpenAI adapter requires explicit environment configuration; no live
+paid provider is enabled by default. See guide 10 for timeout
+boundaries and the distinction between citation provenance and semantic support.

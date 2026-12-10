@@ -128,3 +128,11 @@ and short-lived token renewal using a protected local RS256 key. It supports the
 manual upload → worker → publication → retrieval flow. Cleanup targets the exact
 demo identity and refuses when document or upload dependencies exist. No signup or
 login endpoints are added. See [Guide 11](docs/11-local-swagger-demo.md).
+
+Day 12 adds [dry-run-only orphan manifest inspection](docs/12-orphan-ingestion-artifact-cleanup.md)
+for old, unbound manifests of terminal failed jobs. The tool reports candidates;
+it does not delete artifacts. `--apply` is disabled in both CLI and service after
+local MinIO ignored a stale ETag and deleted a changed test object. Safe deletion
+is deferred. The recorded 580-passed suite validates the current report-only
+implementation, not the safety of real deletion. Source PDFs, publications and
+Qdrant data are excluded.

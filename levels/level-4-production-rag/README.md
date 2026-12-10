@@ -122,3 +122,9 @@ through the existing authorized retrieval path, with bounded evidence, validated
 citation identities and abstention. An optional OpenAI adapter requires explicit environment configuration; no live
 paid provider is enabled by default. See guide 10 for timeout
 boundaries and the distinction between citation provenance and semantic support.
+
+Day 11 adds a local Swagger demo helper for guarded setup, legacy identity adoption,
+and short-lived token renewal using a protected local RS256 key. It supports the
+manual upload → worker → publication → retrieval flow. Cleanup targets the exact
+demo identity and refuses when document or upload dependencies exist. No signup or
+login endpoints are added. See [Guide 11](docs/11-local-swagger-demo.md).

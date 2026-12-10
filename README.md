@@ -4,7 +4,7 @@ Learn RAG by building it in independent levels, from fundamentals to production 
 
 **Levels 1–3 learning implementations complete. Level 4 — Production RAG Engineering is in progress.** Completion refers to the implemented learning scope, not production readiness or exhaustive evaluation.
 
-Level 4’s bounded **Day 07 upload-hardening checkpoint** includes per-process admission, body-receive deadlines, PostgreSQL pool/connect limits, MinIO connection/read limits and safe structured upload diagnostics. Latest full local opt-in verification: **430 passed, 0 failed, 0 skipped, 2 warnings in 21.18s**. See [guide 07](levels/level-4-production-rag/docs/07-idempotent-upload-and-recovery.md) for configuration, commands and limitations. Ingestion and production readiness remain incomplete.
+Level 4’s bounded **Day 07 upload-hardening checkpoint** includes per-process admission, body-receive deadlines, PostgreSQL pool/connect limits, MinIO connection/read limits and safe structured upload diagnostics. Historical Day 07 full local opt-in verification: **430 passed, 0 failed, 0 skipped, 2 warnings in 21.18s**. See [guide 07](levels/level-4-production-rag/docs/07-idempotent-upload-and-recovery.md) for configuration, commands and limitations. Ingestion and production readiness remain incomplete.
 
 ## Learning philosophy
 
@@ -177,6 +177,6 @@ See the [Level 3 evaluation checkpoint](levels/level-3-advanced-rag/docs/13-leve
 
 Level 4 implements a FastAPI embedding API foundation with startup checks, request validation, health/readiness endpoints and basic logging. PostgreSQL models and migrations track users, tenants, memberships, owner-scoped documents and document versions. Read queries enforce active user/tenant/membership status, ownership and soft-deletion checks. An internal helper publishes READY versions by updating the active-version pointer; authorized lookup returns that pointer. See the [document access and versioning guide](levels/level-4-production-rag/docs/03-document-access-and-versioning.md) for setup, transaction responsibilities and current limits.
 
-Follow the [production roadmap](levels/level-4-production-rag/README.md) for later work. Automatic upload/version processing, PDF ingestion, vector retrieval and broader reliability/load validation remain planned. Million-document and high-concurrency capacity are not demonstrated by the current checkpoint.
+Follow the [production roadmap](levels/level-4-production-rag/README.md) for later work. Days 08–10 add durable ingestion jobs, a separate worker, guarded vector publication, tenant/owner-scoped retrieval and grounded single-document answers. Day 11 provides a [local Swagger demo helper](levels/level-4-production-rag/docs/11-local-swagger-demo.md) with legacy-state adoption and token reauthorization. Broader reliability/load validation remains pending. Million-document and high-concurrency capacity are not demonstrated by the current checkpoint.
 
 The final project remains reserved and unimplemented.

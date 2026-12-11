@@ -1,0 +1,25 @@
+# Allowlist only build metadata and Level 4 Python source; context is repo root.
+**
+!pyproject.toml
+!uv.lock
+!levels/
+!levels/level-4-production-rag/
+!levels/level-4-production-rag/Dockerfile
+!levels/level-4-production-rag/Dockerfile.dockerignore
+!levels/level-4-production-rag/alembic.ini
+!levels/level-4-production-rag/app/
+!levels/level-4-production-rag/app/**/
+!levels/level-4-production-rag/app/**/*.py
+!levels/level-4-production-rag/services/
+!levels/level-4-production-rag/services/**/*.py
+!levels/level-4-production-rag/scripts/
+!levels/level-4-production-rag/scripts/**/*.py
+!levels/level-4-production-rag/migrations/
+!levels/level-4-production-rag/migrations/**/
+!levels/level-4-production-rag/migrations/**/*.py
+**/.env*
+**/*.pem
+**/*.key
+**/__pycache__/**
+**/.cache/**
+**/data/**

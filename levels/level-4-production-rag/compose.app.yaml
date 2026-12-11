@@ -1,0 +1,78 @@
+# Optional overlay: use together with compose.yaml and --profile application.
+x-app: &app
+  image: rag-level4-app:day13
+  build:
+    context: ../..
+    dockerfile: levels/level-4-production-rag/Dockerfile
+  profiles: [application]
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 60s
+  depends_on:
+    postgres:
+      condition: service_healthy
+    minio:
+      condition: service_started
+    qdrant:
+      condition: service_started
+  environment: &environment
+    # Existing Compose local PostgreSQL credentials; never use the host URL here.
+    DATABASE_URL: postgresql+psycopg://rag_app:local_dev_password@postgres:5432/rag_level4
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
+    MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+    MINIO_BUCKET: ${MINIO_BUCKET:?MINIO_BUCKET is required}
+    MINIO_REGION: ${MINIO_REGION:-us-east-1}
+    QDRANT_URL: http://qdrant:6333
+    INGESTION_MODEL_PATH: /models/minilm
+    EMBEDDING_MODEL: /models/minilm
+    ANSWER_PROVIDER: disabled
+    DB_POOL_SIZE: '5'
+    DB_MAX_OVERFLOW: '1'
+    DB_POOL_TIMEOUT_SECONDS: '2'
+    DB_CONNECT_TIMEOUT_SECONDS: '3'
+  volumes:
+    - type: bind
+      source: ${MODEL_DIRECTORY:?Set MODEL_DIRECTORY to a complete offline model directory}
+      target: /models/minilm
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  qdrant:
+    profiles: [indexing, application]
+  api:
+    <<: *app
+    command: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1']
+    ports: ['127.0.0.1:8000:8000']
+    environment:
+      <<: *environment
+      JWT_PUBLIC_KEY_PATH: /run/keys/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER is required}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
+    volumes:
+      - type: bind
+        source: ${MODEL_DIRECTORY:?Set MODEL_DIRECTORY}
+        target: /models/minilm
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JWT_PUBLIC_KEY_FILE:?Set JWT_PUBLIC_KEY_FILE to the public PEM only}
+        target: /run/keys/jwt-public.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+  worker:
+    <<: *app
+    command: [python, scripts/run_ingestion_worker.py]

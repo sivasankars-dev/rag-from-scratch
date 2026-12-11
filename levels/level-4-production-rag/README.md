@@ -136,3 +136,12 @@ local MinIO ignored a stale ETag and deleted a changed test object. Safe deletio
 is deferred. The recorded 580-passed suite validates the current report-only
 implementation, not the safety of real deletion. Source PDFs, publications and
 Qdrant data are excluded.
+
+Day 13 adds an optional [local API/worker Compose overlay](docs/13-local-api-and-worker-services.md)
+using one locked application image and two separate processes, read-only model/key
+mounts and loopback API exposure. Migrations remain explicit and paid generation
+is disabled. The ARM64 build and isolated API/worker runtime checks passed,
+including HTTP 200 health/readiness, service networking, read-only mounts and idle
+shutdown. Focused checks: **4 passed**. Validation used disposable tmpfs storage;
+existing data was untouched. The full suite, full ingestion and active-job
+shutdown were not verified; these checks do not establish production readiness.

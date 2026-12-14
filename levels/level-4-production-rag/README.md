@@ -145,3 +145,10 @@ including HTTP 200 health/readiness, service networking, read-only mounts and id
 shutdown. Focused checks: **4 passed**. Validation used disposable tmpfs storage;
 existing data was untouched. The full suite, full ingestion and active-job
 shutdown were not verified; these checks do not establish production readiness.
+
+Day 14 adds [isolated Compose workflow verification](docs/14-compose-workflow-verification.md):
+synthetic HTTP uploads, separate-worker publication, manifest-backed retrieval,
+and recovery after SIGTERM during an active job. Focused tests: **63 passed,
+1 warning in 9.98s**. Disposable resources only; paid generation stayed disabled.
+This extends Day 13's startup checks without claiming a full-suite pass or
+production readiness. See Guide 14 for the precise interruption scenario and limits.

@@ -107,3 +107,22 @@ fault experiments. The smoke check preserved another document's publication;
 preserving an older version of the same document is covered by the focused
 publication tests, not by this container scenario. The temporary harness is not
 a committed CI runner.
+
+## SIGKILL recovery follow-up
+
+A separate disposable Compose run used fresh tmpfs-backed PostgreSQL, MinIO and
+Qdrant services. A synthetic F01 PDF upload returned HTTP 200. With MinIO paused,
+the worker claimed the job; PostgreSQL showed `RUNNING`, attempt 1, with no bound
+manifest. Sending SIGKILL stopped the worker with exit code 137.
+
+After the kill, the job remained unpublished and retrieval returned HTTP 409.
+Once MinIO was resumed and the lease expired, restarting the worker reclaimed the
+job as attempt 2 and completed publication. Retrieval returned HTTP 200 with the
+expected text and page-1 citation. For this document, the active version matched,
+there was one publication and one Qdrant point. Another worker restart preserved
+the publication ID and attempt count.
+
+The test used shortened worker timings: poll 0.2 s, lease 8 s and heartbeat 1 s.
+This verifies SIGKILL recovery after claim and before manifest binding. It does
+not verify SIGKILL at every processing/publication boundary or a host crash. The
+full Level 4 suite was not run.
